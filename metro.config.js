@@ -7,6 +7,11 @@ if (!config.resolver.assetExts.includes('sql')) {
   config.resolver.assetExts.push('sql');
 }
 
+// expo-sqlite no web carrega o wa-sqlite como .wasm
+if (!config.resolver.assetExts.includes('wasm')) {
+  config.resolver.assetExts.push('wasm');
+}
+
 module.exports = withNativeWind(config, {
   input: './global.css',
 });

@@ -2,7 +2,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { db } from './client';
+import { db, prepareDatabase } from './client';
 import { migrations } from './migrations';
 import { seedIfNeeded } from './seed';
 
@@ -15,8 +15,41 @@ type MigrationsGateProps = {
 export function MigrationsGate({ children }: MigrationsGateProps) {
   const [retryKey, setRetryKey] = useState(0);
 
+  const [databaseReady, setDatabaseReady] = useState(false);
+  const [prepareError, setPrepareError] = useState<Error>();
+  const retry = () => {
+    setPrepareError(undefined);
+    setRetryKey((current) => current + 1);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    prepareDatabase()
+      .then(() => {
+        if (!cancelled) setDatabaseReady(true);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setPrepareError(error instanceof Error ? error : new Error('Falha ao abrir o banco local.'));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [retryKey]);
+
+  if (prepareError) {
+    return <MigrationErrorScreen error={prepareError} onRetry={retry} />;
+  }
+
+  if (!databaseReady) {
+    return <MigrationLoadingScreen />;
+  }
+
   return (
-    <MigrationsRuntime key={retryKey} onRetry={() => setRetryKey((current) => current + 1)}>
+    <MigrationsRuntime key={retryKey} onRetry={retry}>
       {children}
     </MigrationsRuntime>
   );
