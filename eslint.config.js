@@ -6,7 +6,7 @@ const prettierConfig = require('eslint-config-prettier');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['.expo/*', 'dist/*', 'components/**/*', 'constants/**/*', 'hooks/**/*'],
+    ignores: ['.expo/*', 'dist/*', 'dist-web/*', '.playwright-mcp/*', 'components/**/*', 'constants/**/*', 'hooks/**/*'],
   },
   prettierConfig,
 ]);

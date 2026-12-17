@@ -1,13 +1,16 @@
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { CalendarCheck, Library, Rss, Settings } from 'lucide-react-native';
+import { CalendarCheck, Library, ListPlus, Rss, Settings } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { isManualPlanMode } from '@/features/timeline/plan-mode';
 import { useAppTheme } from '@/shared/theme/provider';
 
 const TAB_CONFIG: Record<string, { Icon: LucideIcon; label: string; compactLabel?: string }> = {
   index: { Icon: CalendarCheck, label: 'Hoje' },
+  // Escolher só existe no PC (web), onde o Hoje é montado à mão.
+  ...(isManualPlanMode() ? { choose: { Icon: ListPlus, label: 'Escolher', compactLabel: 'Escolher' } } : {}),
   subscriptions: { Icon: Rss, label: 'Inscrições', compactLabel: 'Inscr.' },
   library: { Icon: Library, label: 'Biblioteca', compactLabel: 'Bibli.' },
   settings: { Icon: Settings, label: 'Configurações', compactLabel: 'Config.' },

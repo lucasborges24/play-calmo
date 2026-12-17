@@ -17,6 +17,7 @@ export default function TabLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Hoje' }} />
+      <Tabs.Screen name="choose" options={{ title: 'Escolher' }} />
       <Tabs.Screen name="subscriptions" options={{ title: 'Inscrições' }} />
       <Tabs.Screen name="library" options={{ title: 'Biblioteca' }} />
       <Tabs.Screen name="settings" options={{ title: 'Configurações' }} />

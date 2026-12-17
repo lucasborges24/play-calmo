@@ -4,6 +4,8 @@ import { db, schema } from '@/db/client';
 import { getSettings } from '@/db/queries/settings';
 import type { Video } from '@/db/schema';
 
+import { getPcDailyTargetMinutes, isManualPlanMode } from './plan-mode';
+
 const PLAN_MARGIN = 0.05;
 const MAX_GREEDY_ATTEMPTS = 24;
 
@@ -132,7 +134,9 @@ export function getTodayDateString(): string {
 export async function generateDailyPlan(
   dateStr: string,
   targetMinutes: number,
+  options: { autoPick?: boolean } = {},
 ): Promise<{ planId: number }> {
+  const autoPick = options.autoPick ?? true;
   const existingPlan = await db
     .select({ id: schema.dailyPlans.id })
     .from(schema.dailyPlans)
@@ -144,21 +148,25 @@ export async function generateDailyPlan(
   }
 
   const { lower, target, upper } = getPlanBounds(targetMinutes);
-  const candidates = await db
-    .select({
-      durationSeconds: schema.videos.durationSeconds,
-      videoId: schema.videos.videoId,
-    })
-    .from(schema.videos)
-    .where(and(isNull(schema.videos.watchedAt), isNull(schema.videos.excludedAt)))
-    .orderBy(sql`random()`);
+  const candidates = autoPick
+    ? await db
+        .select({
+          durationSeconds: schema.videos.durationSeconds,
+          videoId: schema.videos.videoId,
+        })
+        .from(schema.videos)
+        .where(and(isNull(schema.videos.watchedAt), isNull(schema.videos.excludedAt)))
+        .orderBy(sql`random()`)
+    : [];
 
-  const { chosen } = pickVideosForPlan({
-    candidates,
-    lower,
-    target,
-    upper,
-  });
+  const { chosen } = autoPick
+    ? pickVideosForPlan({
+        candidates,
+        lower,
+        target,
+        upper,
+      })
+    : { chosen: [] as PlannerCandidate[] };
 
   let planId = 0;
 
@@ -202,6 +210,11 @@ export async function getOrCreateTodayPlan(): Promise<{ planId: number; isNew: b
     return { planId: existing[0].id, isNew: false };
   }
 
+  if (isManualPlanMode()) {
+    const { planId } = await generateDailyPlan(today, getPcDailyTargetMinutes(), { autoPick: false });
+    return { planId, isNew: true };
+  }
+
   const settings = await getSettings();
   const { planId } = await generateDailyPlan(today, settings.dailyTargetHours);
 
@@ -209,6 +222,10 @@ export async function getOrCreateTodayPlan(): Promise<{ planId: number; isNew: b
 }
 
 export async function refillPlan(planId: number): Promise<void> {
+  if (isManualPlanMode()) {
+    return;
+  }
+
   const plans = await db
     .select()
     .from(schema.dailyPlans)

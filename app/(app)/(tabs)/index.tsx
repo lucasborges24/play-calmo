@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -34,6 +35,7 @@ import { formatCalendarLabel, formatMinutes } from '@/shared/lib/formatters';
 import { useRetainedLiveQueryData } from '@/shared/hooks/useRetainedLiveQueryData';
 import { useAppTheme } from '@/shared/theme/provider';
 import { PrimaryButton, SecondaryButton } from '@/shared/ui/buttons';
+import { isManualPlanMode } from '@/features/timeline/plan-mode';
 import { EmptyState } from '@/shared/ui/empty-state';
 import { Panel, Tag } from '@/shared/ui/layout';
 import { ListLoadingOverlay, SkeletonBlock, SkeletonText } from '@/shared/ui/skeleton';
@@ -178,7 +180,13 @@ export default function HomeScreen() {
   const bounds = getPlanMarginBounds(targetMinutes);
   const isWithinMargin =
     targetSeconds > 0 && totalSeconds >= bounds.lower && totalSeconds <= bounds.upper;
-  const hasLittleContent = videos.length > 0 && targetSeconds > 0 && totalSeconds < bounds.lower;
+  const manualMode = isManualPlanMode();
+  const hasLittleContent =
+    !manualMode && videos.length > 0 && targetSeconds > 0 && totalSeconds < bounds.lower;
+  const remainingMinutes = Math.max(0, Math.floor((targetSeconds - totalSeconds) / 60));
+  const { width: windowWidth } = useWindowDimensions();
+  // No PC a coluna fica centralizada em vez de esticar o cartão na tela inteira.
+  const horizontalPadding = manualMode ? Math.max(20, (windowWidth - 760) / 2) : 20;
   const progress = targetSeconds === 0 ? 0 : Math.min(100, (totalSeconds / targetSeconds) * 100);
   const progressColor = isWithinMargin ? theme.success : theme.primary;
   const isEnsuringPlan = !plan && ensureAttemptRef.current === todayDate;
@@ -313,7 +321,7 @@ export default function HomeScreen() {
           <FlashList
             contentContainerStyle={{
               paddingBottom: insets.bottom + 116,
-              paddingHorizontal: 20,
+              paddingHorizontal: horizontalPadding,
               paddingTop: insets.top + 14,
             }}
             data={videos}
@@ -322,15 +330,27 @@ export default function HomeScreen() {
             ListEmptyComponent={
               hasValidTarget ? (
                 <View style={{ paddingTop: 8 }}>
-                  <EmptyState
-                    ctaLabel="Rodar job agora"
-                    description="Sem videos planejados. Rode o job pra buscar novos."
-                    icon="today-outline"
-                    onCta={() => {
-                      void handleRunJob();
-                    }}
-                    title="Nada para hoje"
-                  />
+                  {isManualPlanMode() ? (
+                    <EmptyState
+                      ctaLabel="Escolher vídeos"
+                      description="Você ainda não escolheu nada para hoje."
+                      icon="today-outline"
+                      onCta={() => {
+                        router.navigate('/choose');
+                      }}
+                      title="Nada para hoje"
+                    />
+                  ) : (
+                    <EmptyState
+                      ctaLabel="Rodar job agora"
+                      description="Sem videos planejados. Rode o job pra buscar novos."
+                      icon="today-outline"
+                      onCta={() => {
+                        void handleRunJob();
+                      }}
+                      title="Nada para hoje"
+                    />
+                  )}
                 </View>
               ) : null
             }
@@ -400,9 +420,17 @@ export default function HomeScreen() {
                         <Text className="text-[12px] font-semibold" style={{ color: theme.textMuted }}>
                           {`${videos.length} video${videos.length === 1 ? '' : 's'} planejado${videos.length === 1 ? '' : 's'}`}
                         </Text>
-                        <Text className="text-[12px] font-semibold" style={{ color: theme.textMuted }}>
-                          {isWithinMargin ? 'Dentro da margem' : 'Fora da margem'}
-                        </Text>
+                        {manualMode ? (
+                          <Pressable onPress={() => router.navigate('/choose')}>
+                            <Text className="text-[12px] font-semibold" style={{ color: theme.primary }}>
+                              {remainingMinutes > 0 ? `Sobram ${remainingMinutes} min · escolher mais` : 'Saldo do dia completo'}
+                            </Text>
+                          </Pressable>
+                        ) : (
+                          <Text className="text-[12px] font-semibold" style={{ color: theme.textMuted }}>
+                            {isWithinMargin ? 'Dentro da margem' : 'Fora da margem'}
+                          </Text>
+                        )}
                       </View>
                     </View>
                   ) : null}
