@@ -181,6 +181,12 @@ export default function SignInScreen() {
   const isAndroidNativeGoogle = Platform.OS === 'android';
 
   const handleSignIn = async () => {
+    if (Platform.OS === 'web') {
+      // No PC o login é feito pelo serviço local (pc/server.mjs), que guarda o refresh token fora do navegador.
+      setLoading(true);
+      window.location.assign('/auth/start');
+      return;
+    }
     if (isExpoGo) {
       Alert.alert(
         'Google Login indisponivel no Expo Go',
