@@ -1,6 +1,6 @@
 import type { Video } from '@/db/schema';
 
-import { buildChooseCandidates, fitsInBudget } from './choose';
+import { buildChooseCandidates, countCandidatesByChannel, fitsInBudget } from './choose';
 import { getPcDailyTargetMinutes } from './plan-mode';
 
 jest.mock('@/db/client', () => ({ db: {}, schema: {} }));
@@ -87,5 +87,15 @@ describe('getPcDailyTargetMinutes', () => {
     expect(getPcDailyTargetMinutes(new Date(2026, 11, 17))).toBe(60); // quinta
     expect(getPcDailyTargetMinutes(new Date(2026, 11, 19))).toBe(90); // sábado
     expect(getPcDailyTargetMinutes(new Date(2026, 11, 20))).toBe(90); // domingo
+  });
+});
+
+describe('countCandidatesByChannel', () => {
+  it('conta por canal, com os de mais vídeos primeiro', () => {
+    const candidates = buildChooseCandidates({ channels, filters: noFilters, plannedVideoIds: new Set(), videos });
+    expect(countCandidatesByChannel(candidates)).toEqual([
+      { channelId: 'futebol', count: 2, title: 'Canal Futebol' },
+      { channelId: 'xadrez', count: 1, title: 'Xadrez Brasil' },
+    ]);
   });
 });

@@ -11,6 +11,7 @@ import { excludeVideo } from '@/features/timeline/actions';
 import {
   addToToday,
   buildChooseCandidates,
+  countCandidatesByChannel,
   DURATION_FILTERS,
   fitsInBudget,
   getChooseChannelsQuery,
@@ -27,6 +28,7 @@ import { AppScrollScreen, Panel, ScreenHeader, Tag } from '@/shared/ui/layout';
 import { SegmentedControl } from '@/shared/ui/segmented-control';
 
 const MAX_RENDERED = 150;
+const CHANNELS_COLLAPSED = 12;
 
 function formatPublished(publishedAt: number) {
   const hours = Math.max(0, Math.round((Date.now() - publishedAt) / 3_600_000));
@@ -157,6 +159,7 @@ export default function ChooseScreen() {
   const deferredSearch = useDeferredValue(search);
   const [duration, setDuration] = useState<DurationFilter>('all');
   const [channelId, setChannelId] = useState<string | null>(null);
+  const [showAllChannels, setShowAllChannels] = useState(false);
 
   const { data: videos } = useLiveQuery(getChooseVideosQuery());
   const { data: channels } = useLiveQuery(getChooseChannelsQuery());
@@ -168,20 +171,26 @@ export default function ChooseScreen() {
   const budgetLeftSeconds = targetMinutes * 60 - plannedSeconds;
 
   const plannedIds = useMemo(() => new Set(plannedVideos.map((video) => video.videoId)), [plannedVideos]);
-  const activeChannels = useMemo(
-    () => (channels ?? []).filter((channel) => channel.isActive).sort((a, b) => a.title.localeCompare(b.title)),
-    [channels],
-  );
-  const candidates = useMemo(
+  // Os chips de canal seguem a busca e a duração, mas não o próprio filtro de canal.
+  const candidatesAnyChannel = useMemo(
     () =>
       buildChooseCandidates({
         channels: channels ?? [],
-        filters: { channelId, duration, search: deferredSearch },
+        filters: { channelId: null, duration, search: deferredSearch },
         plannedVideoIds: plannedIds,
         videos: videos ?? [],
       }),
-    [channelId, channels, deferredSearch, duration, plannedIds, videos],
+    [channels, deferredSearch, duration, plannedIds, videos],
   );
+  const candidates = useMemo(
+    () =>
+      channelId ? candidatesAnyChannel.filter((video) => video.channelId === channelId) : candidatesAnyChannel,
+    [candidatesAnyChannel, channelId],
+  );
+  const channelCounts = useMemo(() => countCandidatesByChannel(candidatesAnyChannel), [candidatesAnyChannel]);
+  const visibleChannels = showAllChannels
+    ? channelCounts
+    : channelCounts.filter((channel, index) => index < CHANNELS_COLLAPSED || channel.channelId === channelId);
 
   const handleFetch = async () => {
     if (runJob.isPending) return;
@@ -268,15 +277,22 @@ export default function ChooseScreen() {
         <SegmentedControl onChange={setDuration} options={DURATION_FILTERS} tone="neutral" value={duration} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Tag active={channelId === null} label="Todos os canais" onPress={() => setChannelId(null)} tone="primary" />
-          {activeChannels.map((channel) => (
+          {visibleChannels.map((channel) => (
             <Tag
               active={channelId === channel.channelId}
+              detail={String(channel.count)}
               key={channel.channelId}
               label={channel.title}
               onPress={() => setChannelId(channelId === channel.channelId ? null : channel.channelId)}
               tone="primary"
             />
           ))}
+          {channelCounts.length > CHANNELS_COLLAPSED ? (
+            <Tag
+              label={showAllChannels ? 'Mostrar menos' : `Ver todos (${channelCounts.length})`}
+              onPress={() => setShowAllChannels((current) => !current)}
+            />
+          ) : null}
         </View>
         <Text style={{ color: theme.textMuted, fontSize: 12 }}>
           {candidates.length === 0

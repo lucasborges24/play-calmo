@@ -97,6 +97,22 @@ export function buildChooseCandidates(params: {
   });
 }
 
+export type ChannelCount = { channelId: string; count: number; title: string };
+
+// Canais que têm vídeo na lista, os com mais vídeos primeiro (empate: ordem alfabética).
+export function countCandidatesByChannel(candidates: readonly ChooseCandidate[]): ChannelCount[] {
+  const counts = new Map<string, ChannelCount>();
+  for (const candidate of candidates) {
+    const current = counts.get(candidate.channelId);
+    if (current) {
+      current.count += 1;
+    } else {
+      counts.set(candidate.channelId, { channelId: candidate.channelId, count: 1, title: candidate.channelTitle });
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+}
+
 export function fitsInBudget(params: { plannedSeconds: number; targetMinutes: number; videoSeconds: number }) {
   // mesma folga de 5% do planejador automático
   return params.plannedSeconds + params.videoSeconds <= Math.ceil(params.targetMinutes * 60 * 1.05);

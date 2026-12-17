@@ -15,6 +15,7 @@ import {
   fetchVideoDetails,
 } from '@/features/videos/api';
 import { warn as logWarn } from '@/shared/lib/logger';
+import { isManualPlanMode } from '@/features/timeline/plan-mode';
 
 export type JobTrigger = 'manual' | 'background' | 'foreground-catch-up';
 
@@ -151,7 +152,10 @@ export async function runFetchVideosJob(
   let totalVideosAdded = 0;
 
   try {
-    const subs = await getSubscriptionsForJob(settings.maxSubsPerJob);
+    // No PC a escolha é manual: busca todos os canais ativos, não uma amostra.
+    const subs = await getSubscriptionsForJob(
+      isManualPlanMode() ? Number.MAX_SAFE_INTEGER : settings.maxSubsPerJob,
+    );
     const totalSteps = subs.length + (settings.includeTrending ? 1 : 0);
 
     onProgress?.({ current: 0, total: totalSteps, videosAdded: 0 });
