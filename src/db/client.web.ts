@@ -13,12 +13,46 @@ type Database = ReturnType<typeof drizzle<typeof schema>>;
 let instance: Database | null = null;
 let preparing: Promise<void> | null = null;
 
+const LOCK_NAME = 'play-calmo-db';
+const LOCK_TIMEOUT_MS = 8_000;
+
+let lockAcquired: Promise<void> | null = null;
+
+// O SQLite do navegador (OPFS) aceita um único dono por arquivo. Ao recarregar, a página
+// nova pode chegar antes de a antiga soltar o arquivo, e uma segunda aba nunca consegue
+// abrir. A trava do navegador (Web Locks) é solta quando a página dona morre, então
+// esperamos por ela antes de abrir o banco e a seguramos enquanto a página existir.
+function acquireTabLock(): Promise<void> {
+  if (typeof navigator === 'undefined' || !navigator.locks) {
+    return Promise.resolve();
+  }
+
+  lockAcquired ??= new Promise<void>((resolve, reject) => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), LOCK_TIMEOUT_MS);
+
+    navigator.locks
+      .request(LOCK_NAME, { mode: 'exclusive', signal: abort.signal }, () => {
+        clearTimeout(timer);
+        resolve();
+        return new Promise<never>(() => {}); // segura até a página fechar
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        lockAcquired = null;
+        reject(new Error('O Play Calmo já está aberto em outra aba. Feche a outra aba e tente de novo.'));
+      });
+  });
+
+  return lockAcquired;
+}
+
 export function prepareDatabase(): Promise<void> {
-  preparing ??= openDatabaseAsync('ytcurator.db', { enableChangeListener: true }).then(
-    (sqlite) => {
+  preparing ??= acquireTabLock()
+    .then(() => openDatabaseAsync('ytcurator.db', { enableChangeListener: true }))
+    .then((sqlite) => {
       instance = drizzle(sqlite, { schema });
-    },
-  );
+    });
   preparing.catch(() => {
     preparing = null;
   });

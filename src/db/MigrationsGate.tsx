@@ -1,6 +1,6 @@
 import * as SplashScreen from 'expo-splash-screen';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { db, prepareDatabase } from './client';
 import { migrations } from './migrations';
@@ -18,6 +18,11 @@ export function MigrationsGate({ children }: MigrationsGateProps) {
   const [databaseReady, setDatabaseReady] = useState(false);
   const [prepareError, setPrepareError] = useState<Error>();
   const retry = () => {
+    if (Platform.OS === 'web') {
+      // no navegador, uma abertura que falhou deixa o Worker do SQLite inutilizável
+      window.location.reload();
+      return;
+    }
     setPrepareError(undefined);
     setRetryKey((current) => current + 1);
   };
