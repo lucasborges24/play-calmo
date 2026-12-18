@@ -18,7 +18,8 @@
     "format": "prettier --write \"**/*.{ts,tsx,json,md}\"",
     "test": "jest",
     "pc:build": "expo export -p web --output-dir dist-web",
-    "pc:start": "node pc/server.mjs"
+    "pc:start": "node pc/server.mjs",
+    "pc:deploy": "bash pc/deploy.sh"
   },
   "dependencies": {
     "@expo-google-fonts/dm-sans": "^0.4.2",
