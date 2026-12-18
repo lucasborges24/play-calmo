@@ -4,7 +4,9 @@
 // mais baixo do número. Toda resposta síncrona acima de 255 bytes chega truncada e o
 // JSON.parse falha ("Expected ',' or ']' after array element"); o drizzle usa o caminho
 // síncrono, então listas de vídeos vinham vazias no PC. Corrigido upstream (58.x) com a
-// mesma linha que aplicamos aqui. Remover ao subir para um SDK com a correção.
+// mesma linha que aplicamos aqui.
+// Além disso, o buffer da resposta tem 1 MB fixo: com ~2,4 mil vídeos a lista passa disso e
+// volta vazia. Subimos para 32 MB (memória reservada sob demanda). Rever ao subir de SDK.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -14,16 +16,21 @@ if (!fs.existsSync(target)) {
   process.exit(0);
 }
 
-const source = fs.readFileSync(target, 'utf8');
-const from = 'resultArray.set(new Uint32Array([length]), 0);';
-const to = 'new Uint32Array(resultBuffer, 0, 1)[0] = length;';
+let source = fs.readFileSync(target, 'utf8');
+const patches = [
+  [
+    'resultArray.set(new Uint32Array([length]), 0);',
+    'new Uint32Array(resultBuffer, 0, 1)[0] = length;',
+  ],
+  ['new SharedArrayBuffer(1024 * 1024);', 'new SharedArrayBuffer(32 * 1024 * 1024);'],
+];
 
-if (source.includes(to)) {
-  process.exit(0);
+for (const [from, to] of patches) {
+  if (source.includes(to)) continue;
+  if (!source.includes(from)) {
+    throw new Error(`Unexpected expo-sqlite WorkerChannel format: ${target}`);
+  }
+  source = source.replace(from, to);
 }
 
-if (!source.includes(from)) {
-  throw new Error(`Unexpected expo-sqlite WorkerChannel format: ${target}`);
-}
-
-fs.writeFileSync(target, source.replace(from, to));
+fs.writeFileSync(target, source);

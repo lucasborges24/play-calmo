@@ -14,7 +14,13 @@ export const DURATION_FILTERS: readonly { label: string; value: DurationFilter }
   { label: '+30 min', value: 'long' },
 ];
 
-export type ChooseCandidate = Video & { channelTitle: string };
+// Só o que a tela usa: a descrição de 2,4 mil vídeos passava de 3 MB por consulta.
+export type ChooseVideo = Pick<
+  Video,
+  'channelId' | 'durationSeconds' | 'publishedAt' | 'thumbnailUrl' | 'title' | 'videoId'
+>;
+
+export type ChooseCandidate = ChooseVideo & { channelTitle: string };
 
 export type ChooseFilters = {
   channelId: string | null;
@@ -27,7 +33,14 @@ export type ChooseFilters = {
 
 export function getChooseVideosQuery() {
   return db
-    .select()
+    .select({
+      channelId: schema.videos.channelId,
+      durationSeconds: schema.videos.durationSeconds,
+      publishedAt: schema.videos.publishedAt,
+      thumbnailUrl: schema.videos.thumbnailUrl,
+      title: schema.videos.title,
+      videoId: schema.videos.videoId,
+    })
     .from(schema.videos)
     .where(and(isNull(schema.videos.watchedAt), isNull(schema.videos.excludedAt)))
     .orderBy(desc(schema.videos.publishedAt));
@@ -67,10 +80,12 @@ export function buildChooseCandidates(params: {
   channels: readonly { channelId: string; isActive: boolean; title: string }[];
   filters: ChooseFilters;
   plannedVideoIds: ReadonlySet<string>;
-  videos: readonly Video[];
+  videos: readonly ChooseVideo[];
 }): ChooseCandidate[] {
   const activeChannels = new Map(
-    params.channels.filter((channel) => channel.isActive).map((channel) => [channel.channelId, channel.title]),
+    params.channels
+      .filter((channel) => channel.isActive)
+      .map((channel) => [channel.channelId, channel.title]),
   );
   const terms = normalize(params.filters.search).split(/\s+/).filter(Boolean);
 
@@ -107,13 +122,21 @@ export function countCandidatesByChannel(candidates: readonly ChooseCandidate[])
     if (current) {
       current.count += 1;
     } else {
-      counts.set(candidate.channelId, { channelId: candidate.channelId, count: 1, title: candidate.channelTitle });
+      counts.set(candidate.channelId, {
+        channelId: candidate.channelId,
+        count: 1,
+        title: candidate.channelTitle,
+      });
     }
   }
   return [...counts.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
 }
 
-export function fitsInBudget(params: { plannedSeconds: number; targetMinutes: number; videoSeconds: number }) {
+export function fitsInBudget(params: {
+  plannedSeconds: number;
+  targetMinutes: number;
+  videoSeconds: number;
+}) {
   // mesma folga de 5% do planejador automático
   return params.plannedSeconds + params.videoSeconds <= Math.ceil(params.targetMinutes * 60 * 1.05);
 }
@@ -123,7 +146,9 @@ export async function addToToday(videoId: string): Promise<void> {
   const existing = await db
     .select({ id: schema.dailyPlanVideos.id })
     .from(schema.dailyPlanVideos)
-    .where(and(eq(schema.dailyPlanVideos.planId, planId), eq(schema.dailyPlanVideos.videoId, videoId)))
+    .where(
+      and(eq(schema.dailyPlanVideos.planId, planId), eq(schema.dailyPlanVideos.videoId, videoId)),
+    )
     .limit(1);
 
   if (existing[0]) {
