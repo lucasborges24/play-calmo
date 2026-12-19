@@ -14,34 +14,51 @@ let instance: Database | null = null;
 let preparing: Promise<void> | null = null;
 
 const LOCK_NAME = 'play-calmo-db';
-const LOCK_TIMEOUT_MS = 8_000;
+const LOCK_TIMEOUT_MS = 15_000;
+const MOVED_PAGE = '/outra-aba.html';
 
 let lockAcquired: Promise<void> | null = null;
 
-// O SQLite do navegador (OPFS) aceita um único dono por arquivo. Ao recarregar, a página
-// nova pode chegar antes de a antiga soltar o arquivo, e uma segunda aba nunca consegue
-// abrir. A trava do navegador (Web Locks) é solta quando a página dona morre, então
-// esperamos por ela antes de abrir o banco e a seguramos enquanto a página existir.
+// O SQLite do navegador (OPFS) aceita um único dono, e o expo-sqlite só solta o arquivo
+// quando a página morre. A aba mais nova assume: ela avisa as outras pelo BroadcastChannel,
+// a dona troca para uma página de aviso (o que encerra o Worker e solta o arquivo) e a
+// trava do navegador (Web Locks) passa para a aba nova. Recarregar cai no mesmo caminho.
 function acquireTabLock(): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.locks) {
     return Promise.resolve();
   }
 
   lockAcquired ??= new Promise<void>((resolve, reject) => {
+    const channel =
+      typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LOCK_NAME);
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), LOCK_TIMEOUT_MS);
 
     navigator.locks
       .request(LOCK_NAME, { mode: 'exclusive', signal: abort.signal }, () => {
         clearTimeout(timer);
+        if (channel) {
+          channel.onmessage = (event: MessageEvent<{ type?: string }>) => {
+            if (event.data?.type === 'takeover') {
+              window.location.replace(MOVED_PAGE);
+            }
+          };
+        }
         resolve();
-        return new Promise<never>(() => {}); // segura até a página fechar
+        return new Promise<never>(() => {}); // segura até a página sair
       })
       .catch(() => {
         clearTimeout(timer);
+        channel?.close();
         lockAcquired = null;
-        reject(new Error('O Play Calmo já está aberto em outra aba. Feche a outra aba e tente de novo.'));
+        reject(
+          new Error(
+            'O Play Calmo está aberto em outra aba que não respondeu. Feche a outra aba e tente de novo.',
+          ),
+        );
       });
+
+    channel?.postMessage({ type: 'takeover' });
   });
 
   return lockAcquired;
@@ -65,7 +82,9 @@ export const db = new Proxy({} as Database, {
       throw new Error('Banco local ainda não preparado: aguarde prepareDatabase().');
     }
     const value = Reflect.get(instance, property, instance) as unknown;
-    return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(instance) : value;
+    return typeof value === 'function'
+      ? (value as (...args: unknown[]) => unknown).bind(instance)
+      : value;
   },
 });
 
