@@ -7,12 +7,15 @@
 // Sem dependências: Node >= 20.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { createReadStream } from 'node:fs';
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { createFeed } from './feed.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PLAY_CALMO_PORT ?? 8765);
@@ -22,7 +25,9 @@ const SCOPES = ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/y
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const WEB_DIR = resolve(process.env.PLAY_CALMO_WEB_DIR ?? join(ROOT, 'dist-web'));
-const CONFIG_DIR = resolve(process.env.PLAY_CALMO_CONFIG_DIR ?? join(homedir(), '.config', 'play-calmo'));
+const CONFIG_DIR = resolve(
+  process.env.PLAY_CALMO_CONFIG_DIR ?? join(homedir(), '.config', 'play-calmo'),
+);
 const CONFIG_FILE = join(CONFIG_DIR, 'config.json');
 const CREDENTIALS_FILE = join(CONFIG_DIR, 'credentials.json');
 
@@ -83,7 +88,9 @@ async function googleToken(params) {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(`Google token ${response.status}: ${body.error ?? ''} ${body.error_description ?? ''}`.trim());
+    const error = new Error(
+      `Google token ${response.status}: ${body.error ?? ''} ${body.error_description ?? ''}`.trim(),
+    );
     error.status = response.status === 400 || response.status === 401 ? 401 : 502;
     error.googleError = body.error;
     throw error;
@@ -94,7 +101,8 @@ async function googleToken(params) {
 function send(res, status, body, headers = {}) {
   const payload = typeof body === 'string' ? body : JSON.stringify(body);
   res.writeHead(status, {
-    'Content-Type': typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8',
+    'Content-Type':
+      typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     ...headers,
   });
@@ -165,8 +173,14 @@ async function handleAuthCallback(url, res) {
     return;
   }
 
-  await writePrivateJson(CREDENTIALS_FILE, { refreshToken: tokens.refresh_token, savedAt: Date.now() });
-  cachedAccess = { accessToken: tokens.access_token, expiresAt: Date.now() + tokens.expires_in * 1000 };
+  await writePrivateJson(CREDENTIALS_FILE, {
+    refreshToken: tokens.refresh_token,
+    savedAt: Date.now(),
+  });
+  cachedAccess = {
+    accessToken: tokens.access_token,
+    expiresAt: Date.now() + tokens.expires_in * 1000,
+  };
   redirect(res, '/');
 }
 
@@ -187,7 +201,10 @@ async function getAccessToken() {
       refresh_token: credentials.refreshToken,
       grant_type: 'refresh_token',
     });
-    cachedAccess = { accessToken: tokens.access_token, expiresAt: Date.now() + tokens.expires_in * 1000 };
+    cachedAccess = {
+      accessToken: tokens.access_token,
+      expiresAt: Date.now() + tokens.expires_in * 1000,
+    };
     return cachedAccess;
   } catch (error) {
     if (error.googleError === 'invalid_grant') {
@@ -203,9 +220,9 @@ async function handleSignOut(res) {
   const tokens = [credentials?.refreshToken, cachedAccess?.accessToken].filter(Boolean);
   await Promise.all(
     tokens.map((token) =>
-      fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, { method: 'POST' }).catch(
-        () => undefined,
-      ),
+      fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, {
+        method: 'POST',
+      }).catch(() => undefined),
     ),
   );
   await rm(CREDENTIALS_FILE, { force: true });
@@ -236,13 +253,56 @@ async function serveStatic(url, res) {
     }
   }
 
-  const immutable = file.includes(`${join(WEB_DIR, '_expo')}`) || file.includes(`${join(WEB_DIR, 'assets')}`);
+  const immutable =
+    file.includes(`${join(WEB_DIR, '_expo')}`) || file.includes(`${join(WEB_DIR, 'assets')}`);
   res.writeHead(200, {
     'Content-Type': MIME[extname(file)] ?? 'application/octet-stream',
     'Content-Length': info.size,
     'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
   createReadStream(file).pipe(res);
+}
+
+async function readJsonBody(req, limit = 2 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) {
+      const error = new Error('payload too large');
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    const error = new Error('invalid json');
+    error.status = 400;
+    throw error;
+  }
+}
+
+export const feed = createFeed({ configDir: CONFIG_DIR, getAccessToken: () => getAccessToken() });
+
+async function handleFeed(url, req, res) {
+  if (url.pathname === '/feed/videos' && req.method === 'GET') {
+    const since = Number(url.searchParams.get('since') ?? 0);
+    return send(res, 200, await feed.videosSince(Number.isFinite(since) ? since : 0));
+  }
+  if (url.pathname === '/feed/channels' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    return send(
+      res,
+      200,
+      await feed.setChannels(Array.isArray(body.channels) ? body.channels : []),
+    );
+  }
+  if (url.pathname === '/feed/refresh' && req.method === 'POST') {
+    return send(res, 200, await feed.run());
+  }
+  return send(res, 404, { error: 'not_found' });
 }
 
 export function createPlayCalmoServer() {
@@ -256,7 +316,8 @@ export function createPlayCalmoServer() {
     const url = new URL(req.url ?? '/', ORIGIN);
     try {
       if (url.pathname === '/auth/start' && req.method === 'GET') return await handleAuthStart(res);
-      if (url.pathname === '/auth/callback' && req.method === 'GET') return await handleAuthCallback(url, res);
+      if (url.pathname === '/auth/callback' && req.method === 'GET')
+        return await handleAuthCallback(url, res);
 
       if (url.pathname.startsWith('/auth/')) {
         if (!isSameOrigin(req)) return send(res, 403, { error: 'forbidden' });
@@ -268,11 +329,18 @@ export function createPlayCalmoServer() {
           const credentials = await readJson(CREDENTIALS_FILE);
           return send(res, 200, { authenticated: Boolean(credentials?.refreshToken) });
         }
-        if (url.pathname === '/auth/signout' && req.method === 'POST') return await handleSignOut(res);
+        if (url.pathname === '/auth/signout' && req.method === 'POST')
+          return await handleSignOut(res);
         return send(res, 404, { error: 'not_found' });
       }
 
-      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed');
+      if (url.pathname.startsWith('/feed/')) {
+        if (!isSameOrigin(req)) return send(res, 403, { error: 'forbidden' });
+        return await handleFeed(url, req, res);
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD')
+        return send(res, 405, 'method not allowed');
       return await serveStatic(url, res);
     } catch (error) {
       const status = error.status ?? 500;
@@ -285,5 +353,6 @@ export function createPlayCalmoServer() {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   createPlayCalmoServer().listen(PORT, HOST, () => {
     console.log(`[play-calmo] ${ORIGIN} (web: ${WEB_DIR}, config: ${CONFIG_DIR})`);
+    feed.start();
   });
 }

@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 
+import { FeedSync } from '@/features/feed/feed-sync';
 import { TodayGuardSync } from '@/features/guard/today-guard-sync';
 import { useAppTheme } from '@/shared/theme/provider';
 import { FloatingTabBar } from '@/shared/ui/floating-tab-bar';
@@ -9,6 +10,7 @@ export default function TabLayout() {
 
   return (
     <>
+      <FeedSync />
       <TodayGuardSync />
       <Tabs
         tabBar={(props) => <FloatingTabBar {...props} />}

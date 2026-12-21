@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { runFetchVideosJob, type JobTrigger } from './fetch-videos-job';
+import { type JobTrigger } from './fetch-videos-job';
+import { runJob } from './run-job';
 
 type JobProgress = {
   current: number;
@@ -43,7 +44,7 @@ export function useRunJob() {
 
       cancellationControllerRef.current = cancellationController;
 
-      return runFetchVideosJob(
+      return runJob(
         trigger,
         (nextProgress) => {
           setProgress(nextProgress);

@@ -19,7 +19,8 @@
     "test": "jest",
     "pc:build": "expo export -p web --output-dir dist-web",
     "pc:start": "node pc/server.mjs",
-    "pc:deploy": "bash pc/deploy.sh"
+    "pc:deploy": "bash pc/deploy.sh",
+    "pc:test": "node --test pc/feed.test.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/dm-sans": "^0.4.2",

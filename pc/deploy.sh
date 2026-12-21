@@ -13,7 +13,7 @@ rm -rf "$TARGET/dist-web.new"
 cp -r "$ROOT/dist-web" "$TARGET/dist-web.new"
 rm -rf "$TARGET/dist-web"
 mv "$TARGET/dist-web.new" "$TARGET/dist-web"
-cp "$ROOT/pc/server.mjs" "$TARGET/pc/server.mjs"
+cp "$ROOT/pc/server.mjs" "$ROOT/pc/feed.mjs" "$TARGET/pc/"
 
 cat > "$UNIT_DIR/play-calmo.service" <<UNIT
 [Unit]
